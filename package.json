@@ -19,6 +19,6 @@
     "wrangler": "^4.59.1"
   },
   "dependencies": {
-    "qrcode-generator": "^1.5.2"
+    "qrcode-generator": "^2.0.4"
   }
 }
