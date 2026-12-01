@@ -10,7 +10,8 @@ import {
 } from '../shared/game';
 import { makeLineup, type Runner } from '../shared/lineup';
 import {
-  CHAT_KEEP, MAX_AVATAR_CHARS, MAX_CHAT, MAX_BUDGET, MAX_NAME, MAX_PLAYERS, MAX_ROUNDS, MIN_BUDGET,
+  CHAT_KEEP, MAX_AVATAR_CHARS, MAX_CHAT, MAX_BUDGET, MAX_NAME, MAX_PLAYERS, MAX_ROUNDS, MIN_BUDGET, MIN_SECRET_LENGTH,
+  isPublicId, publicId,
   type ChatMsg, type ClientMsg, type Phase, type PhotoFinish, type PublicState, type RaceMode, type RoundLog, type ServerMsg,
 } from '../shared/protocol';
 
@@ -130,7 +131,7 @@ export class Lobby extends DurableObject<Env> {
     try {
       const att = ws.deserializeAttachment() as Attachment;
       if (msg.t === 'hello') {
-        const playerId = this.hello(s, msg.playerId, msg.name);
+        const playerId = await this.hello(s, msg.playerId, msg.name);
         ws.serializeAttachment({ playerId } satisfies Attachment);
       } else {
         // The host is the shared big screen, not a player.
@@ -157,9 +158,13 @@ export class Lobby extends DurableObject<Env> {
 
   // ---- Game rules -------------------------------------------------------
 
-  private hello(s: State, playerId: unknown, rawName: unknown): string {
-    if (typeof playerId !== 'string' || !playerId || playerId.length > 64) fail('Bad player id.');
-    const id = playerId as string;
+  private async hello(s: State, secret: unknown, rawName: unknown): Promise<string> {
+    if (typeof secret !== 'string' || secret.length < MIN_SECRET_LENGTH || secret.length > 64) fail('Bad player id.');
+    // The client sends its secret id; everyone (including the client itself, via `you`) sees
+    // only the public id derived from it. Lobbies created before this change stored the raw
+    // ids, so they keep the old behaviour until they expire.
+    const legacy = !isPublicId(s.hostId);
+    const id = legacy ? (secret as string) : await publicId(secret as string);
     if (id === s.hostId) return id; // the host screen: watches and runs the game, never bets
     const existing = s.players.find((p) => p.id === id);
     if (existing) return id; // rejoining (refresh, new tab, dropped connection)

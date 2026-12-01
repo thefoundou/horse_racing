@@ -137,6 +137,22 @@ export const MAX_BUDGET = 1_000_000;
 export const BUDGET_PRESETS = [20, 50, 100, 250, 500, 1000];
 /** Largest accepted photo, as a data URL (about 110 KB of JPEG). */
 export const MAX_AVATAR_CHARS = 150_000;
+/**
+ * Each device keeps a secret id (in localStorage) and sends it only in its
+ * `hello`. Everyone else sees the public id derived from it, so knowing a
+ * public id (from the shared state, chat, or an avatar URL) is not enough to
+ * reconnect as that player or as the host.
+ */
+const PUBLIC_ID_PREFIX = 'p_';
+export const isPublicId = (id: string) => /^p_[0-9a-f]{32}$/.test(id);
+export async function publicId(secret: string): Promise<string> {
+  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(`horse-racing:player:${secret}`));
+  const hex = Array.from(new Uint8Array(digest).slice(0, 16), (b) => b.toString(16).padStart(2, '0')).join('');
+  return PUBLIC_ID_PREFIX + hex;
+}
+/** Secrets are client-generated UUIDs; refuse anything short enough to guess. */
+export const MIN_SECRET_LENGTH = 16;
+
 export const avatarUrl = (code: string, playerId: string, version: number) =>
   `/api/rooms/${code}/avatars/${encodeURIComponent(playerId)}?v=${version}`;
 export const MAX_PLAYERS = 30;

@@ -25,7 +25,10 @@ interface Identity {
   host?: boolean;
 }
 const identityKey = (code: string) => `hr:room:${code}`;
-const newId = () => crypto.randomUUID?.() ?? Math.random().toString(36).slice(2) + Date.now().toString(36);
+// This id is a secret: it's what proves to the lobby that a device is this player (or the host).
+// The lobby shows everyone else a public id derived from it (see publicId in shared/protocol).
+const newId = () =>
+  crypto.randomUUID?.() ?? Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, '0')).join('');
 
 // ---- Routing ------------------------------------------------------------
 
@@ -154,7 +157,7 @@ function enterRoom(code: string) {
   leaveRoom();
   const identity = store.get<Identity>(identityKey(code)) ?? { playerId: newId(), name: null };
   room = {
-    code, identity, ws: null, state: null, you: identity.playerId, retries: 0, closed: false,
+    code, identity, ws: null, state: null, you: '' /* set from the first state message */, retries: 0, closed: false,
     draft: null, draftText: [], draftRound: -1, sendTimer: 0, autoRoll: 0, manualPick: null, holdRaceUntil: 0, photoAt: 0, dieAt: 0, busyUntil: 0, slideFrom: null, celebratedRound: -1, lastPhase: '', showQr: false, askPhoto: !!store.get<boolean>(askPhotoKey(code)), photoPreview: store.get<string>('hr:lastPhoto'), photoOutbox: null, nameDraft: null, budgetText: null,
   };
   if (identity.host || identity.name) connect(room);
