@@ -1,0 +1,8 @@
+# Response headers for the static site (Workers Static Assets reads this file).
+# The API under /api/* is handled by the Worker and sets its own headers.
+/*
+  X-Content-Type-Options: nosniff
+  Referrer-Policy: strict-origin-when-cross-origin
+  X-Frame-Options: DENY
+  Content-Security-Policy: frame-ancestors 'none'; object-src 'none'; base-uri 'self'
+  Permissions-Policy: geolocation=(), microphone=(), payment=(), usb=()

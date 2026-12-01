@@ -7,7 +7,7 @@
 //   GET  /api/rooms/:code/ws   (WebSocket)               play
 //   GET  /api/rooms/:code/avatars/:playerId -> JPEG     profile photo
 
-import { CODE_ALPHABET, CODE_LENGTH, isRoomCode } from '../shared/protocol';
+import { CODE_ALPHABET, CODE_LENGTH, MIN_SECRET_LENGTH, isRoomCode, publicId } from '../shared/protocol';
 
 import type { Lobby } from './lobby';
 export { Lobby } from './lobby';
@@ -36,8 +36,10 @@ export default {
 
     if (parts.length === 2 && request.method === 'POST') {
       const body = (await request.json().catch(() => ({}))) as { hostId?: unknown };
-      const hostId = typeof body.hostId === 'string' ? body.hostId.slice(0, 64) : '';
-      if (!hostId) return json({ error: 'Missing hostId' }, 400);
+      // body.hostId is the host device's secret; the lobby only ever stores (and shares) its public id.
+      const secret = typeof body.hostId === 'string' ? body.hostId : '';
+      if (secret.length < MIN_SECRET_LENGTH || secret.length > 64) return json({ error: 'Missing hostId' }, 400);
+      const hostId = await publicId(secret);
       for (let i = 0; i < 20; i++) {
         const code = randomCode();
         if (await lobby(env, code).create(code, hostId)) return json({ code });
