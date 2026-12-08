@@ -5,6 +5,7 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
+    "dev:lan": "vite --host",
     "dev:worker": "wrangler dev --port 8787",
     "build": "tsc && tsc -p tsconfig.worker.json && vite build",
     "preview": "wrangler dev",

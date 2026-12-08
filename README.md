@@ -51,7 +51,7 @@ npm test            # payout / race maths
 npx wrangler dev    # builds, then serves the site + Worker at http://localhost:8787
 ```
 
-For hot reload on the client, run `npm run dev:worker` (Worker on :8787) and `npm run dev` (Vite, which proxies `/api` to the Worker) side by side. Vite listens on your LAN, so phones on the same Wi-Fi can join.
+For hot reload on the client, run `npm run dev:worker` (Worker on :8787) and `npm run dev` (Vite, which proxies `/api` to the Worker) side by side. Vite listens on localhost only; to let phones on the same Wi-Fi join, run `npm run dev:lan` instead of `npm run dev` (it opens the dev server to everyone on that network, so stop it when you're done).
 
 After changing `wrangler.jsonc`, run `npm run types` to regenerate `worker-configuration.d.ts`.
 
