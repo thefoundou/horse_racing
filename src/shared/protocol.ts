@@ -1,6 +1,6 @@
 // Messages between the browser and a lobby's Durable Object, over WebSocket.
 
-import type { Bets } from './game';
+import type { Bets, PhotoMode } from './game';
 import type { Runner } from './lineup';
 
 export type Phase =
@@ -73,8 +73,8 @@ export interface PublicState {
   rounds: number;
   /** What every player starts the game with. */
   startBalance: number;
-  /** Game mode: every digital race ends in a photo finish. */
-  photoEveryRound: boolean;
+  /** Game mode: photo finishes by chance, at least one in the game, or every round. */
+  photoMode: PhotoMode;
   /** 1-based; 0 before the game starts. */
   round: number;
   players: PublicPlayer[];
@@ -104,7 +104,7 @@ export type ClientMsg =
   | { t: 'hello'; playerId: string; name: string }
   /** Change your display name (until the game starts). */
   | { t: 'rename'; name: string }
-  | { t: 'config'; rounds?: number; startBalance?: number; photoEveryRound?: boolean }
+  | { t: 'config'; rounds?: number; startBalance?: number; photoMode?: PhotoMode }
   | { t: 'start' }
   | { t: 'bets'; bets: Bets }
   /** Lock in; `bets` (what's on screen) are checked and saved in the same step. */
@@ -112,7 +112,8 @@ export type ClientMsg =
   | { t: 'unlock' }
   | { t: 'closeBetting' }
   | { t: 'race'; mode: RaceMode }
-  | { t: 'roll' }
+  /** Roll the dice, or move by `dice` the host rolled for real (three, or one in a photo finish). */
+  | { t: 'roll'; dice?: number[] }
   | { t: 'finish' }
   | { t: 'winner'; horse: number }
   | { t: 'next' }

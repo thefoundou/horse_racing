@@ -2,7 +2,7 @@
 // usually AirPlayed to a TV). The host runs the game from here but doesn't
 // play; players bet on their phones.
 
-import { FINISH, horseTotals, sum } from '../shared/game';
+import { DICE_PER_ROLL, FINISH, horseTotals, sum, type PhotoMode } from '../shared/game';
 import { BUDGET_PRESETS, MAX_BUDGET, MAX_ROUNDS, type PublicState } from '../shared/protocol';
 import { joinUrl, qrSvg } from './qr';
 import { dice, horseSvg, HORSE_NUMBERS, photoFinish, raceStatus, track } from './race';
@@ -24,6 +24,8 @@ export interface HostCtx {
   rolling: 'shake' | 'bounce' | null;
   /** An animation is playing: hold off rolling again. */
   rollBusy: boolean;
+  /** Entering real dice: the ones picked so far, or null when the app rolls. */
+  picked: number[] | null;
   /** Lobby: the starting budget being typed, or null. */
   budgetText: string | null;
   /** First showing of this round's results: play the celebration. */
@@ -38,6 +40,12 @@ export function hostScreen(s: PublicState, c: HostCtx): string {
   if (s.phase === 'results') return results(s, c);
   return finished(s, c);
 }
+
+const PHOTO_OPTIONS: { mode: PhotoMode; label: string; about: string }[] = [
+  { mode: 'chance', label: 'By chance', about: 'Photo finishes happen only when the dice bring horses level at the line.' },
+  { mode: 'once', label: 'At least one', about: 'At least one digital race ends in a photo finish, in a surprise round. Manual races and dice you enter yourself can’t be steered, so finish with a digital race rolled by the app.' },
+  { mode: 'every', label: 'Every round', about: 'Digital races rolled by the app always end with horses level at the line, settled one die at a time.' },
+];
 
 function lobby(s: PublicState, c: HostCtx) {
   const n = s.players.length;
@@ -75,10 +83,13 @@ function lobby(s: PublicState, c: HostCtx) {
               <label class="budget-custom ${BUDGET_PRESETS.includes(s.startBalance) ? '' : 'on'}" title="Any amount up to ${money(MAX_BUDGET)}">$<input id="budgetInput" inputmode="numeric" autocomplete="off" maxlength="7" aria-label="Starting budget in dollars" value="${esc(c.budgetText ?? String(s.startBalance))}" /></label>
             </div>
           </div>
-          <label class="toggle">
-            <input type="checkbox" id="photoEveryRound" ${s.photoEveryRound ? 'checked' : ''} />
-            <span><b>📸 Photo finish every round</b><br /><span class="muted small">Digital races always end with horses level at the line, settled one die at a time.</span></span>
-          </label>
+          <div class="setting budget-setting">
+            <span>📸 Photo finishes</span>
+            <div class="budget-picks">
+              ${PHOTO_OPTIONS.map((o) => `<button class="budget-pick ${s.photoMode === o.mode ? 'on' : ''}" data-photo-mode="${o.mode}" aria-pressed="${s.photoMode === o.mode}">${o.label}</button>`).join('')}
+            </div>
+          </div>
+          <p class="muted small setting-note">${PHOTO_OPTIONS.find((o) => o.mode === s.photoMode)!.about}</p>
           <p class="muted small">Odds stay hidden until everyone has locked in their bets.</p>
           <button class="primary big" id="start" ${n ? '' : 'disabled'}>${n ? `Start game with ${n} ${n === 1 ? 'player' : 'players'}` : 'Waiting for players…'}</button>
         </div>
@@ -139,6 +150,31 @@ function review(s: PublicState) {
     </div>`;
 }
 
+/** Roll and auto-roll, or neither while the host is entering real dice. */
+function rollButtons(c: HostCtx, label: string) {
+  return `
+    ${c.picked ? '' : `
+      <button class="primary" id="roll" ${c.autoRoll || c.rollBusy ? 'disabled' : ''}>${label}</button>
+      <button class="secondary" id="auto">${c.autoRoll ? '⏸ Stop' : '⏩ Auto-roll'}</button>`}
+    <button class="secondary" id="pickDice" aria-pressed="${!!c.picked}">${c.picked ? '🎲 Let the app roll' : '✋ Enter dice'}</button>`;
+}
+
+/** Enter dice rolled for real: tap a number per die, tap a die to take it back, then move the horses. */
+export function dicePicker(picked: number[], count: number, busy: boolean): string {
+  const full = picked.length === count;
+  const slots = Array.from({ length: count }, (_, i) => picked[i]
+    ? `<button class="die h${picked[i]}" data-unpick="${i}" aria-label="Remove the ${picked[i]}">${picked[i]}</button>`
+    : '<span class="die empty" aria-hidden="true">?</span>').join('');
+  return `
+    <div class="card dice-picker" id="dicePicker" role="group" aria-label="Enter the dice you rolled">
+      <span class="muted">${count === 1 ? 'What did the die show?' : `What did the ${count} dice show?`}</span>
+      <div class="dice">${HORSE_NUMBERS.map((n) =>
+        `<button class="die h${n}" data-die="${n}" ${full ? 'disabled' : ''} aria-label="Add a ${n}">${n}</button>`).join('')}</div>
+      <div class="dice picked">${slots}</div>
+      <button class="primary" id="usePicked" ${full && !busy ? '' : 'disabled'}>${count === 1 ? 'Use this die' : 'Move the horses'}</button>
+    </div>`;
+}
+
 function race(s: PublicState, c: HostCtx) {
   if (s.photo && (c.photoStage === 'intro' || c.photoStage === 'ready')) {
     const decided = !!s.winner && !c.rolling;
@@ -146,8 +182,8 @@ function race(s: PublicState, c: HostCtx) {
       ${photoFinish(s, { big: true, intro: c.photoStage === 'intro', rolling: c.rolling })}
       ${!decided ? `
         <div class="race-controls pf-controls">
-          <button class="primary" id="roll" ${c.autoRoll || c.rollBusy ? 'disabled' : ''}>🎲 Roll the die</button>
-          <button class="secondary" id="auto">${c.autoRoll ? '⏸ Stop' : '⏩ Auto-roll'}</button>
+          ${c.picked ? dicePicker(c.picked, 1, c.rollBusy) : ''}
+          ${rollButtons(c, '🎲 Roll the die')}
         </div>` : ''}`;
   }
   return `
@@ -156,10 +192,10 @@ function race(s: PublicState, c: HostCtx) {
       <span class="muted">Roll ${s.rollCount}</span>
       ${!s.winner ? `
         <div class="race-controls">
-          <button class="primary" id="roll" ${c.autoRoll || c.rollBusy ? 'disabled' : ''}>🎲 Roll dice</button>
-          <button class="secondary" id="auto">${c.autoRoll ? '⏸ Stop' : '⏩ Auto-roll'}</button>
+          ${rollButtons(c, '🎲 Roll dice')}
         </div>` : ''}
     </div>
+    ${!s.winner && !s.photo && c.picked ? dicePicker(c.picked, DICE_PER_ROLL, c.rollBusy) : ''}
     ${track(s, { big: true, from: c.slideFrom, followers: true, zoomOn: c.photoStage === 'zoom' ? s.photo!.horses : null })}
     ${raceStatus(s)}`;
 }

@@ -2,12 +2,12 @@
 // lobby becomes its big screen (host.ts); everyone else plays on their phone
 // (player.ts). Both render the state the lobby's Durable Object broadcasts.
 
-import { HORSES, START_BALANCE, sum, type Bets } from '../shared/game';
+import { DICE_PER_ROLL, HORSES, START_BALANCE, sum, type Bets, type PhotoMode } from '../shared/game';
 import {
   isRoomCode, MAX_NAME,
   type ClientMsg, type PublicPlayer, type PublicState, type RaceMode, type ServerMsg,
 } from '../shared/protocol';
-import { hostScreen } from './host';
+import { dicePicker, hostScreen } from './host';
 import { bettingKey, patchBetting, playerScreen } from './player';
 import { joinUrl, qrSvg } from './qr';
 import { horseSvg, slideRunners } from './race';
@@ -120,6 +120,8 @@ interface Room {
   sendTimer: number;
   autoRoll: number;
   manualPick: number | null;
+  /** Entering real dice for a digital race: the ones picked so far, or null when the app rolls. */
+  picked: number[] | null;
   /** Keep the finished race on screen briefly before the results. */
   holdRaceUntil: number;
   /** When this round's photo finish began on this screen (0: show it as it is now, e.g. after a reload). */
@@ -158,7 +160,7 @@ function enterRoom(code: string) {
   const identity = store.get<Identity>(identityKey(code)) ?? { playerId: newId(), name: null };
   room = {
     code, identity, ws: null, state: null, you: '' /* set from the first state message */, retries: 0, closed: false,
-    draft: null, draftText: [], draftRound: -1, sendTimer: 0, autoRoll: 0, manualPick: null, holdRaceUntil: 0, photoAt: 0, dieAt: 0, busyUntil: 0, slideFrom: null, celebratedRound: -1, lastPhase: '', showQr: false, askPhoto: !!store.get<boolean>(askPhotoKey(code)), photoPreview: store.get<string>('hr:lastPhoto'), photoOutbox: null, nameDraft: null, budgetText: null,
+    draft: null, draftText: [], draftRound: -1, sendTimer: 0, autoRoll: 0, manualPick: null, picked: null, holdRaceUntil: 0, photoAt: 0, dieAt: 0, busyUntil: 0, slideFrom: null, celebratedRound: -1, lastPhase: '', showQr: false, askPhoto: !!store.get<boolean>(askPhotoKey(code)), photoPreview: store.get<string>('hr:lastPhoto'), photoOutbox: null, nameDraft: null, budgetText: null,
   };
   if (identity.host || identity.name) connect(room);
   else renderNamePrompt(room);
@@ -328,6 +330,7 @@ function onState(r: Room, s: PublicState, you: string) {
   }
   if (s.phase !== 'racing' || s.mode !== 'digital') stopAuto(r);
   if (s.phase !== 'racing') r.manualPick = null;
+  if (r.picked && (prev?.round !== s.round || prev.rollCount !== s.rollCount)) r.picked = []; // those dice have been used
   if (prev && prev.round === s.round && prev.positions.join() !== s.positions.join()) r.slideFrom = prev.positions;
   if (s.hostId === you) raceSounds(prev, s);
   betSounds(prev, s, you);
@@ -518,7 +521,7 @@ function renderRoom(r: Room) {
 
   let body: string;
   const photoStage = stageOf(r, s), rolling = rollingOf(r, s), rollBusy = Date.now() < r.busyUntil;
-  if (isHost) body = hostScreen(s, { autoRoll: !!r.autoRoll, manualPick: r.manualPick, showRace, slideFrom: r.slideFrom, photoStage, rolling, rollBusy, budgetText: r.budgetText, celebrate });
+  if (isHost) body = hostScreen(s, { autoRoll: !!r.autoRoll, manualPick: r.manualPick, picked: r.picked, showRace, slideFrom: r.slideFrom, photoStage, rolling, rollBusy, budgetText: r.budgetText, celebrate });
   else if (me) body = playerScreen(s, me, { draft: r.draft, draftText: r.draftText, showRace, slideFrom: r.slideFrom, photoStage, rolling, celebrate, nameDraft: r.nameDraft });
   else return; // not joined yet
 
@@ -609,8 +612,9 @@ function bind(r: Room, s: PublicState, me: PublicPlayer | undefined) {
   on('roundsDown', () => send({ t: 'config', rounds: s.rounds - 1 }));
   on('roundsUp', () => send({ t: 'config', rounds: s.rounds + 1 }));
   on('start', () => send({ t: 'start' }));
-  const photoMode = document.getElementById('photoEveryRound') as HTMLInputElement | null;
-  if (photoMode) photoMode.onchange = () => send({ t: 'config', photoEveryRound: photoMode.checked });
+  app.querySelectorAll<HTMLButtonElement>('[data-photo-mode]').forEach((b) => {
+    b.onclick = () => send({ t: 'config', photoMode: b.dataset.photoMode as PhotoMode });
+  });
   // Starting budget: a quick pick, or any whole-dollar amount typed in.
   app.querySelectorAll<HTMLButtonElement>('[data-budget]').forEach((b) => {
     b.onclick = () => { r.budgetText = null; send({ t: 'config', startBalance: Number(b.dataset.budget) }); };
@@ -650,6 +654,8 @@ function bind(r: Room, s: PublicState, me: PublicPlayer | undefined) {
     }
     renderRoom(r);
   });
+  on('pickDice', () => { stopAuto(r); r.picked = r.picked ? null : []; renderRoom(r); });
+  bindDicePicker(r);
   on('finish', () => send({ t: 'finish' }));
   app.querySelectorAll<HTMLButtonElement>('[data-pick]').forEach((b) => {
     b.onclick = () => { r.manualPick = Number(b.dataset.pick); renderRoom(r); };
@@ -688,6 +694,27 @@ function bind(r: Room, s: PublicState, me: PublicPlayer | undefined) {
       };
     });
   }
+}
+
+/** The real-dice panel. Taps redraw only the panel, so the horses don't restart their gallop. */
+function bindDicePicker(r: Room) {
+  const panel = document.getElementById('dicePicker');
+  if (!panel || !r.picked) return;
+  const count = r.state?.photo ? 1 : DICE_PER_ROLL;
+  const update = (picked: number[]) => {
+    r.picked = picked;
+    panel.outerHTML = dicePicker(picked, count, Date.now() < r.busyUntil);
+    bindDicePicker(r);
+  };
+  const picked = r.picked;
+  panel.querySelectorAll<HTMLButtonElement>('[data-die]').forEach((b) => {
+    b.onclick = () => update([...picked, Number(b.dataset.die)]);
+  });
+  panel.querySelectorAll<HTMLButtonElement>('[data-unpick]').forEach((b) => {
+    b.onclick = () => update(picked.filter((_, i) => i !== Number(b.dataset.unpick)));
+  });
+  const use = panel.querySelector<HTMLButtonElement>('#usePicked')!;
+  use.onclick = () => { use.disabled = true; send({ t: 'roll', dice: picked }); };
 }
 
 function queueBets(r: Room) {

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
-  applyRoll, cents, emptyBets, floorCents, isTiedAtLine, net, odds, payout, photoContenders, photoWinner, rollForPhotoFinish, pool, raceWinner, rollDice, rollDie, sum,
-  validateBets, type Bets,
+  applyRoll, cents, emptyBets, floorCents, isTiedAtLine, net, odds, payout, photoContenders, photoWinner, rollForPhotoFinish, pool, raceWinner, rollDice, rollDie, steerToPhoto, sum,
+  validateBets, validateDice, type Bets,
 } from './game';
 
 // Spreadsheet formula, transcribed literally, as the reference:
@@ -115,6 +115,31 @@ describe('digital race', () => {
       }
       expect(photoContenders(pos)!.length).toBeGreaterThanOrEqual(2);
     }
+  });
+
+  it('"at least one" steers exactly one round if none happen by chance, spread evenly', () => {
+    const rounds = 6, counts = Array(rounds).fill(0);
+    for (let game = 0; game < 6000; game++) {
+      const steered = [];
+      for (let r = 1; r <= rounds; r++) if (steerToPhoto('once', steered.length > 0, rounds - r + 1)) steered.push(r);
+      expect(steered).toHaveLength(1);
+      counts[steered[0] - 1]++;
+    }
+    for (const c of counts) expect(c).toBeGreaterThan(800); // 1000 expected
+  });
+
+  it('"at least one" always steers the last round if there has been none, and stops after one', () => {
+    expect(steerToPhoto('once', false, 1, () => 0.9999)).toBe(true);
+    expect(steerToPhoto('once', true, 1, () => 0)).toBe(false);
+    expect(steerToPhoto('chance', false, 1, () => 0)).toBe(false);
+    expect(steerToPhoto('every', true, 5, () => 0.9999)).toBe(true);
+  });
+
+  it('checks dice entered by hand', () => {
+    expect(validateDice([3, 3, 6], 3)).toEqual([3, 3, 6]);
+    expect(validateDice([4], 1)).toEqual([4]);
+    for (const bad of [[1, 2], [1, 2, 3, 4], [0, 1, 2], [1, 2, 7], [1, 2, 2.5], ['1', 2, 3], null, 'abc'])
+      expect(validateDice(bad, 3)).toBeTypeOf('string');
   });
 
   it('a photo-finish die counts only if it shows a contender', () => {
