@@ -5,8 +5,8 @@
 
 import { DurableObject } from 'cloudflare:workers';
 import {
-  applyRoll, cents, emptyBets, HORSES, horseTotals, net, photoContenders, photoWinner, raceWinner, rollDice, rollDie, rollForPhotoFinish, START_BALANCE, sum,
-  tidy, validateBets, type Bets,
+  applyRoll, cents, emptyBets, HORSES, horseTotals, net, photoContenders, photoWinner, PHOTO_MODES, raceWinner, rollDice, rollDie, rollForPhotoFinish, START_BALANCE,
+  steerToPhoto, sum, tidy, validateBets, validateDice, DICE_PER_ROLL, type Bets, type PhotoMode,
 } from '../shared/game';
 import { makeLineup, type Runner } from '../shared/lineup';
 import {
@@ -35,8 +35,14 @@ interface State {
   rounds: number;
   /** What every player starts with (START_BALANCE if never set). */
   startBalance?: number;
-  /** Game mode: the dice are quietly steered so every digital race ends in a photo finish. */
+  /** Game mode: how often the dice are quietly steered so a digital race ends in a photo finish. */
+  photoMode?: PhotoMode;
+  /** The setting before photoMode, still in lobbies saved by older versions. */
   photoEveryRound?: boolean;
+  /** There has been a photo finish this game. */
+  hadPhoto?: boolean;
+  /** This race is being steered to a photo finish (never sent to browsers). */
+  steered?: boolean;
   round: number;
   players: Player[];
   mode: RaceMode | null;
@@ -58,6 +64,8 @@ interface Attachment { playerId: string | null }
 /** Lobbies are wiped after this long with no activity. */
 const IDLE_MS = 24 * 60 * 60 * 1000;
 const BROKE = 0.01;
+
+const photoMode = (s: State): PhotoMode => s.photoMode ?? (s.photoEveryRound ? 'every' : 'chance');
 
 class GameError extends Error {}
 const fail = (message: string): never => { throw new GameError(message); };
@@ -205,7 +213,10 @@ export class Lobby extends DurableObject<Env> {
           if (!(n >= 1 && n <= MAX_ROUNDS)) fail(`Rounds must be 1-${MAX_ROUNDS}.`);
           s.rounds = n;
         }
-        if (msg.photoEveryRound !== undefined) s.photoEveryRound = msg.photoEveryRound === true;
+        if (msg.photoMode !== undefined) {
+          if (!PHOTO_MODES.includes(msg.photoMode)) fail('Pick a photo finish setting.');
+          s.photoMode = msg.photoMode;
+        }
         if (msg.startBalance !== undefined) {
           const b = Math.floor(Number(msg.startBalance));
           if (!(b >= MIN_BUDGET && b <= MAX_BUDGET)) fail(`The starting budget must be $${MIN_BUDGET}-$${MAX_BUDGET.toLocaleString('en-US')}.`);
@@ -225,6 +236,7 @@ export class Lobby extends DurableObject<Env> {
         host(); phase('lobby');
         if (!s.players.length) fail('Wait for at least one player to join.');
         s.round = 1;
+        s.hadPhoto = false;
         return this.beginRound(s);
 
       case 'bets': {
@@ -263,29 +275,36 @@ export class Lobby extends DurableObject<Env> {
         host(); phase('review');
         if (msg.mode !== 'digital' && msg.mode !== 'manual') fail('Pick digital or manual.');
         s.mode = msg.mode;
+        s.steered = s.mode === 'digital' && steerToPhoto(photoMode(s), !!s.hadPhoto, s.rounds - s.round + 1);
         s.phase = 'racing';
         return;
 
       case 'roll': {
         host(); phase('racing');
         if (s.mode !== 'digital') fail('This is a manual race.');
+        // Dice rolled for real and entered by the host, or null for the lobby to roll.
+        const entered = msg.dice === undefined ? null : validateDice(msg.dice, s.photo ? 1 : DICE_PER_ROLL);
+        if (typeof entered === 'string') return fail(entered);
         s.rollCount += 1;
         if (s.photo) {
           // Photo finish: one die; it counts only if it shows a horse in the photo.
-          const die = rollDie();
+          const die = entered?.[0] ?? rollDie();
           s.photo.rolls.push(die);
           s.lastRoll = [die];
           const w = photoWinner(s.photo.horses, die);
           if (w !== null) this.settle(s, w - 1);
           return;
         }
-        const dice = s.photoEveryRound ? rollForPhotoFinish(s.positions) : rollDice();
+        const dice = entered ?? (s.steered ? rollForPhotoFinish(s.positions) : rollDice());
         s.positions = applyRoll(s.positions, dice);
         s.lastRoll = dice;
         const w = raceWinner(s.positions);
         if (w !== null) return this.settle(s, w);
         const tied = photoContenders(s.positions);
-        if (tied) s.photo = { horses: tied, rolls: [] };
+        if (tied) {
+          s.photo = { horses: tied, rolls: [] };
+          s.hadPhoto = true;
+        }
         return;
       }
       case 'finish':
@@ -408,7 +427,7 @@ export class Lobby extends DurableObject<Env> {
   private view(s: State, you: string | null, online: Set<string>): PublicState {
     const open = s.phase === 'lobby' || s.phase === 'betting';
     return {
-      code: s.code, hostId: s.hostId, phase: s.phase, rounds: s.rounds, startBalance: s.startBalance ?? START_BALANCE, photoEveryRound: !!s.photoEveryRound, round: s.round,
+      code: s.code, hostId: s.hostId, phase: s.phase, rounds: s.rounds, startBalance: s.startBalance ?? START_BALANCE, photoMode: photoMode(s), round: s.round,
       players: s.players.map((p) => {
         const visible = p.id === you || !open;
         return {

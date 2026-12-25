@@ -390,6 +390,7 @@ body.tv h2 { font-size: 1.2rem; }
 body.tv .room-code { font-size: clamp(3rem, 6vw, 5.5rem); }
 .setting { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .budget-setting { flex-wrap: wrap; margin: 14px 0 4px; }
+.setting-note { margin: 10px 0; }
 .budget-picks { display: flex; flex-wrap: wrap; gap: 6px; justify-content: flex-end; }
 .budget-pick { padding: 8px 12px; background: var(--paper); border: 2px solid var(--ink); color: var(--ink); font-size: 0.95rem; letter-spacing: 0.02em; }
 .budget-pick.on { background: var(--ink); color: var(--gold); }
@@ -685,7 +686,14 @@ body.tv .moment-who .avatar { width: 60px; height: 60px; }
 .pf-tries { justify-content: center; }
 .pf-tries .die { box-shadow: 0 0 0 2px var(--paper); }
 .pf-tries .die.miss { opacity: 0.5; text-decoration: line-through; }
-.pf-controls { justify-content: center; margin: 12px 0 0; }
+.pf-controls { justify-content: center; align-items: center; flex-wrap: wrap; margin: 12px 0 0; }
+/* Entering real dice */
+.dice-picker { display: flex; align-items: center; justify-content: center; gap: 12px 20px; flex-wrap: wrap; }
+.pf-controls .dice-picker { margin: 0; padding: 10px 16px; }
+.dice-picker .dice { flex-wrap: wrap; }
+.dice-picker .die { width: 48px; height: 48px; padding: 0; animation: none; }
+.dice-picker .picked { padding-left: 20px; border-left: 2px solid var(--line); }
+.dice-picker .die.empty { background: var(--paper-2); color: var(--muted); border: 2px dashed var(--muted); box-shadow: none; }
 @media (prefers-reduced-motion: reduce) {
   .pf-title, .pf-runner, .pf-flash, .pf-bulbs i, .track.pf-zoom, .pf-die, .pf-dust i, .photo-finish.intro { animation: none !important; }
   .pf-lose .pf-runner { opacity: 0.15; }

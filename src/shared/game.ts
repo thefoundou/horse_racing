@@ -103,7 +103,7 @@ export function photoContenders(positions: number[]): number[] | null {
 export const rollDie = (random: () => number = Math.random): number => 1 + Math.floor(random() * 6);
 
 /**
- * "Photo finish every round": roll three dice, but quietly choose only from
+ * Steering a race to a photo finish: roll three dice, but quietly choose only from
  * the throws that don't give any horse an outright win. Once a throw can bring
  * two or more horses level at the line, take one (usually straight away), so
  * every race ends in a photo finish. Throws are picked evenly from the 216
@@ -118,6 +118,28 @@ export function rollForPhotoFinish(positions: number[], random: () => number = M
   }
   const pool = ties.length && (!open.length || random() < 0.75) ? ties : open;
   return pool.length ? pool[Math.floor(random() * pool.length)] : rollDice(random);
+}
+
+/** How the host wants photo finishes: left to chance, at least one in the game, or every round. */
+export type PhotoMode = 'chance' | 'once' | 'every';
+export const PHOTO_MODES: PhotoMode[] = ['chance', 'once', 'every'];
+
+/**
+ * Should the race about to start be steered to a photo finish? For "at least
+ * one", each race takes an even share of the rounds left, so the certain one
+ * could be any round, and the last round always is if there hasn't been one.
+ * `roundsLeft` includes this round.
+ */
+export function steerToPhoto(mode: PhotoMode, hadPhoto: boolean, roundsLeft: number, random: () => number = Math.random): boolean {
+  if (mode === 'every') return true;
+  return mode === 'once' && !hadPhoto && random() * roundsLeft < 1;
+}
+
+/** Check dice the host entered by hand: exactly `count` of them, each 1-6. */
+export function validateDice(dice: unknown, count: number): number[] | string {
+  if (!Array.isArray(dice) || dice.length !== count) return `Pick ${count === 1 ? 'one die' : `${count} dice`}.`;
+  if (!dice.every((d) => Number.isInteger(d) && d >= 1 && d <= 6)) return 'Dice show 1-6.';
+  return dice.slice();
 }
 
 /** A photo-finish die decides it only if it shows one of the contenders; otherwise roll again. */
